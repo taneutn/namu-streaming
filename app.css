@@ -617,3 +617,21 @@ img[src$="cat-namu.svg"]{background:#E6D3AE!important}
 @media(max-width:719px){#callv.tall,#callv#callv.tall .cvd.sm{--w:clamp(120px,36%,170px);--h:clamp(150px,32%,230px)}#callv.tall:not(.whole) .cvd.lg{object-fit:cover}#callv#callv#callv.tall #cmt{gap:10px}#callv#callv#callv.tall #cma.sm~#cmt{gap:6px}#callv#callv.tall #cma.sm~#cmt button{width:38px!important;min-height:38px!important;flex:1 1 38px;max-width:38px}#callv#callv#callv.tall .cvd.lg~#cmh,#callv#callv#callv.tall #cma.lg~#cmt{top:64px}#callv.tall #cly{left:62px;translate:0}#callv.tall:has(.cvd.sm[data-at=tl]:not([hidden])) #cly{left:auto;right:12px}body.camon #cbar#cbar #cb1{padding:8px 10px}body.camon #cbar#cbar .vbt{gap:clamp(2px,1.4vw,6px)}}
 body.cfull{padding:0!important}body.cfull header,body.cfull #side,body.cfull #room,body.cfull footer,body.cfull #chb,body.cfull #rbar,body.cfull #cdv{display:none!important}body.cfull #callv{position:fixed;inset:0;z-index:6;width:auto;height:auto;padding-bottom:104px!important;background:#000;animation:none}body.cfull #callv .cvd:not(.sm){border-radius:0}body.cfull #cbar{position:fixed!important;left:50%;bottom:6px;translate:-50% 0;margin:0!important;z-index:7}body.cfull #callv#callv .cvd.sm[data-at^=b]{top:calc(100% - var(--h) - 100px)}
 body.cfull #cfs,body.cfull #cvo,body.cfull #cly,body.cfull #cname,body.cfull #cclk,body.cfull #cq,body.cfull #cinfo{transition:opacity .25s}body.cfull.calm{cursor:none}body.cfull.calm #cbar,body.cfull.calm #cfs,body.cfull.calm #cvo,body.cfull.calm #cly,body.cfull.calm #cname,body.cfull.calm #cclk,body.cfull.calm #cq,body.cfull.calm #cinfo{opacity:0;pointer-events:none}
+
+/* 상대가 다른 전화를 받는 동안(theirHold) 보이는 흐린 마지막 장면 + 일시정지 + 통화 중 */
+.hld{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;text-align:center;color:#fff;pointer-events:none;z-index:1;border-radius:inherit}
+.hld>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:blur(16px) brightness(.48) saturate(.85);transform:scale(1.16)}
+.hld.pf>img{object-fit:contain;padding:12%;background:color-mix(in srgb,var(--d-bg) 82%,#000);filter:blur(7px) brightness(.62);transform:scale(1.08)}
+.hld>span{position:relative;display:grid;justify-items:center;gap:6px;padding:0 14px;text-shadow:0 1px 8px #000c}
+.hld .hp{display:block;width:54px;height:54px;border-radius:50%;background:#00000066;position:relative;box-shadow:0 0 0 2px #ffffff40}
+.hld .hp::before,.hld .hp::after{content:"";position:absolute;top:50%;width:9px;height:26px;margin-top:-13px;border-radius:3px;background:#fff}
+.hld .hp::before{left:15px}.hld .hp::after{right:15px}
+.hld b{display:block;font-size:20px;font-weight:750;line-height:1.3}
+.hld small{display:block;font-size:14px;font-weight:650;opacity:.92}
+#holdc{position:absolute;inset:0;z-index:0;border-radius:20px;background:var(--d-bg)}
+body.holdp #callv#callv#callv #cface,body.holdp #callv#callv#callv #cname,body.holdp #callv#callv#callv #cme,body.holdp #callv#callv#callv #cvo{display:none}
+body.holdp #callv{justify-content:flex-end;padding-bottom:14px}
+body.holdp #callv>#cclk,body.holdp #callv>#cq,body.holdp #callv>#cinfo{position:relative;z-index:1}
+body.camon #callv>#holdc{position:absolute;z-index:0}
+#ftT.hldon>img,#ftT.hldon>p,#pfw.hldon>img,#pfw.hldon>video{display:none!important}
+#vhold{position:absolute;inset:0;z-index:3;border-radius:inherit}
