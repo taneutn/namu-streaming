@@ -92,7 +92,7 @@ void main(){
   gl_FragColor=vec4(clamp(c,0.0,1.0),1.0);
 }`;
 function stopPipe(p) { if (!p) return; try { p.stop(); } catch {} }
-let visionP = null;
+let visionP = null, visionL = null;
 function loadVision() { // 얼굴 랜드마크(MediaPipe Face Landmarker)를 필요할 때만 한 번 불러옴
   if (visionP) return visionP;
   visionP = new Promise((res, rej) => {
@@ -108,7 +108,7 @@ function loadVision() { // 얼굴 랜드마크(MediaPipe Face Landmarker)를 필
           md = { modelAssetBuffer: u8(mb) };
         } else { fs = await V.FilesetResolver.forVisionTasks('./mp'); md = { modelAssetPath: './mp/face_landmarker.task' }; }
         const mk = d => V.FaceLandmarker.createFromOptions(fs, { baseOptions: { ...md, delegate: d }, runningMode: 'VIDEO', numFaces: 1 });
-        mk('GPU').catch(() => mk('CPU')).then(res, rej);
+        mk('GPU').catch(() => mk('CPU')).then(x => { visionL = x; res(x); }, rej);
       } catch (e) { rej(e); }
     };
     if (window.Vision) return boot();
@@ -130,7 +130,7 @@ function hull2(P) { // 얼굴 전체 점의 볼록껍질 = 피부 마스크 외�
   lo.pop(); up.pop(); return lo.concat(up);
 }
 /* 카메라 원본을 WebGL 캔버스에 그려 필터를 입힌 스트림을 만듦. 실패하면 null */
-function mkPipe(raw, fxId, bty, jaw, wr, blem, eye, lip, lipC) {
+function mkPipe(raw, fxId, bty, jaw, wr, blem, eye, lip, lipC, gone) { // gone: 그래픽 장치가 끊긴 뒤 못 돌아옴
   if (!raw || !document.body) return null;
   const box = document.createElement('div'), video = document.createElement('video'), canvas = document.createElement('canvas');
   box.setAttribute('aria-hidden', 'true'); box.style.cssText = 'position:fixed;left:-4px;top:-4px;width:2px;height:2px;overflow:hidden;opacity:0;pointer-events:none;z-index:-1';
@@ -138,32 +138,41 @@ function mkPipe(raw, fxId, bty, jaw, wr, blem, eye, lip, lipC) {
   const fail = () => { try { video.pause(); video.srcObject = null; box.remove(); } catch {} return null; };
   let gl = null; try { gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, preserveDrawingBuffer: false }) || canvas.getContext('experimental-webgl'); } catch {}
   if (!gl) return fail();
-  const sh = (k, s) => { const x = gl.createShader(k); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) { console.warn('camfx', gl.getShaderInfoLog(x)); return null; } return x; };
-  const vs = sh(gl.VERTEX_SHADER, VERT), fs = sh(gl.FRAGMENT_SHADER, FRAG);
-  if (!vs || !fs) return fail();
-  const pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
-  if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.warn('camfx', gl.getProgramInfoLog(pr)); return fail(); }
-  gl.useProgram(pr);
-  const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-  const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  const tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
-  for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
-  const maskTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, maskTex);
-  for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-  const lipTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lipTex);
-  for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
-  gl.activeTexture(gl.TEXTURE0);
-  const U = n => gl.getUniformLocation(pr, n), u = { t: U('t'), mk: U('mk'), lmt: U('lmt'), px: U('px'), sat: U('sat'), con: U('con'), bri: U('bri'), warm: U('warm'), sep: U('sep'), fade: U('fade'), gr: U('gr'), bty: U('bty'), tm: U('tm'), jaw: U('jaw'), wr: U('wr'), face: U('face'), blem: U('blem'), eye: U('eye'), lip: U('lip'), lc: U('lc'), ec: U('ec'), er: U('er'), jcen: U('jcen'), jc: U('jc'), fc: U('fc') };
-  gl.uniform1i(u.t, 0); gl.uniform1i(u.mk, 1); gl.uniform1i(u.lmt, 2);
+  let pr, tex, maskTex, lipTex, u;
+  const init = () => { // 처음 한 번, 그리고 그래픽 장치가 끊겼다 돌아왔을 때 다시
+    const sh = (k, s) => { const x = gl.createShader(k); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) { console.warn('camfx', gl.getShaderInfoLog(x)); return null; } return x; };
+    const vs = sh(gl.VERTEX_SHADER, VERT), fs = sh(gl.FRAGMENT_SHADER, FRAG);
+    if (!vs || !fs) return false;
+    pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
+    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) { console.warn('camfx', gl.getProgramInfoLog(pr)); return false; }
+    gl.useProgram(pr);
+    const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(pr, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    tex = gl.createTexture(); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex);
+    for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+    maskTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, maskTex);
+    for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    lipTex = gl.createTexture(); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, lipTex);
+    for (const [k, x] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, x);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
+    gl.activeTexture(gl.TEXTURE0);
+    const U = n => gl.getUniformLocation(pr, n); u = { t: U('t'), mk: U('mk'), lmt: U('lmt'), px: U('px'), sat: U('sat'), con: U('con'), bri: U('bri'), warm: U('warm'), sep: U('sep'), fade: U('fade'), gr: U('gr'), bty: U('bty'), tm: U('tm'), jaw: U('jaw'), wr: U('wr'), face: U('face'), blem: U('blem'), eye: U('eye'), lip: U('lip'), lc: U('lc'), ec: U('ec'), er: U('er'), jcen: U('jcen'), jc: U('jc'), fc: U('fc') };
+    gl.uniform1i(u.t, 0); gl.uniform1i(u.mk, 1); gl.uniform1i(u.lmt, 2);
+    return true;
+  };
+  if (!init()) return fail();
   let out = null; try { out = canvas.captureStream(30); } catch (e) { console.warn('camfx', e.name); }
   if (!out || !out.getVideoTracks().length) return fail();
   out.getVideoTracks()[0].contentHint = 'motion';
   video.play().catch(() => {});
   let dead = false, vf = 0, rf = 0, lost = false;
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; });
-  let faceNeed = false, wrNow = 0, bmNow = 0, lipNow = 0, lipCol = lipC && lipC.length === 3 ? lipC.slice() : [.91, .40, .36], fl = null, faceLoading = false, faceFail = 0, faceTarget = 0, faceNow = 0, detNext = 0, lastVT = -1, jawCur = null, maskDirty = false, lipDirty = false, lastFaceAt = 0, detErr = '', drawN = 0, detN = 0, lastVT2 = -1, costAvg = 0;
+  let lostT = 0, last = null, faceErr = 0;
+  const dropFace = () => { const x = fl; fl = null; faceErr = 0; if (x && x === visionL) { visionL = visionP = null; try { x.close(); } catch {} } }; // 얼굴 인식도 같은 그래픽 장치를 씀: 버리고 다시 만듦
+  const giveUp = () => { if (!dead && gone) gone(); };
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (dead) return; lost = true; clearTimeout(lostT); lostT = setTimeout(giveUp, 4000); });
+  canvas.addEventListener('webglcontextrestored', () => { if (dead) return; clearTimeout(lostT); if (!init()) return giveUp(); lost = false; resized = true; dropFace(); faceNow = faceTarget = 0; jawCur = null; lastFaceAt = 0; maskDirty = lipDirty = false; apply(...last); });
+  let resized = false, faceNeed = false, wrNow = 0, bmNow = 0, lipNow = 0, lipCol = lipC && lipC.length === 3 ? lipC.slice() : [.91, .40, .36], fl = null, faceLoading = false, faceFail = 0, faceTarget = 0, faceNow = 0, detNext = 0, lastVT = -1, jawCur = null, maskDirty = false, lipDirty = false, lastFaceAt = 0, detErr = '', drawN = 0, detN = 0, lastVT2 = -1, costAvg = 0;
   const mCv = document.createElement('canvas'), tCv = document.createElement('canvas'), lCv = document.createElement('canvas'); mCv.width = mCv.height = tCv.width = tCv.height = 128; lCv.width = lCv.height = 512;
   const mctx = mCv.getContext('2d'), tctx = tCv.getContext('2d'), lctx = lCv.getContext('2d');
   const ensureFace = () => { if (fl || faceLoading) return; faceLoading = true; loadVision().then(x => { fl = x; faceLoading = false; }, e => { faceLoading = false; faceFail = performance.now(); console.warn('face', e && e.message); }); };
@@ -199,6 +208,7 @@ function mkPipe(raw, fxId, bty, jaw, wr, blem, eye, lip, lipC) {
   };
   const cl = (v, m) => Math.max(0, Math.min(m, +v || 0));
   const apply = (id, b, j, w, bm, ey, lp, lcol) => {
+    last = [id, b, j, w, bm, ey, lp, lcol]; if (lost) return; // 끊긴 동안 바꾼 값은 돌아오면 적용
     const f = FX[id] || FX.none; gl.useProgram(pr);
     gl.uniform1f(u.sat, f.sat); gl.uniform1f(u.con, f.con); gl.uniform1f(u.bri, f.bri); gl.uniform1f(u.warm, f.warm); gl.uniform1f(u.sep, f.sep); gl.uniform1f(u.fade, f.fade); gl.uniform1f(u.gr, f.gr);
     gl.uniform1f(u.bty, cl(b, 100) / 100); gl.uniform1f(u.jaw, cl(j, 100) / 100 * 0.3); gl.uniform1f(u.wr, cl(w, 100) / 100); gl.uniform1f(u.blem, cl(bm, 100) / 100); gl.uniform1f(u.eye, cl(ey, 100) / 100 * 0.3); gl.uniform1f(u.lip, cl(lp, 100) / 100); gl.uniform3fv(u.fc, f.fc);
@@ -211,13 +221,13 @@ function mkPipe(raw, fxId, bty, jaw, wr, blem, eye, lip, lipC) {
   const draw = () => {
     if (dead || lost || video.readyState < 2) return; drawN++; lastVT2 = video.currentTime;
     const w = video.videoWidth, h = video.videoHeight; if (!w || !h) return;
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); gl.uniform2f(u.px, 1 / w, 1 / h); }
+    if (resized || canvas.width !== w || canvas.height !== h) { resized = false; canvas.width = w; canvas.height = h; gl.viewport(0, 0, w, h); gl.uniform2f(u.px, 1 / w, 1 / h); }
     const now = performance.now();
     if (faceNeed) {
       if (!fl && !faceLoading && (!faceFail || now - faceFail > 60000)) ensureFace();
       if (fl && now >= detNext && video.currentTime !== lastVT) {
         lastVT = video.currentTime; detN++; const t0 = performance.now();
-        try { const ts = Math.max(Math.round(t0), (globalThis.__namuMpT || 0) + 1); globalThis.__namuMpT = ts; const r = fl.detectForVideo(video, ts), lm = r && r.faceLandmarks && r.faceLandmarks[0]; if (lm && lm.length >= 468) { updFace(lm); lastFaceAt = t0; } else if (!lastFaceAt || t0 - lastFaceAt > 400) { faceTarget = 0; jawCur = null; lastFaceAt = 0; } } catch (e) { detErr = String(e && e.message || e); }
+        try { const ts = Math.max(Math.round(t0), (globalThis.__namuMpT || 0) + 1); globalThis.__namuMpT = ts; const r = fl.detectForVideo(video, ts); faceErr = 0; const lm = r && r.faceLandmarks && r.faceLandmarks[0]; if (lm && lm.length >= 468) { updFace(lm); lastFaceAt = t0; } else if (!lastFaceAt || t0 - lastFaceAt > 400) { faceTarget = 0; jawCur = null; lastFaceAt = 0; } } catch (e) { detErr = String(e && e.message || e); if (++faceErr >= 10) { const own = fl === visionL; dropFace(); if (own) faceFail = now; } }
         const cost = performance.now() - t0; if (detN > 1) costAvg = costAvg ? costAvg * 0.6 + cost * 0.4 : cost; detNext = performance.now() + Math.max(55, Math.min(600, (costAvg || 16) * 1.8)); // 첫 워밍업 시간은 빼고 최근 추론 속도에 맞춰 다음 감지 간격을 정함
       }
     }
@@ -234,7 +244,7 @@ function mkPipe(raw, fxId, bty, jaw, wr, blem, eye, lip, lipC) {
   const tick = () => { if (dead) return; draw(); if (video.requestVideoFrameCallback) vf = video.requestVideoFrameCallback(tick); else rf = requestAnimationFrame(tick); };
   if (video.requestVideoFrameCallback) vf = video.requestVideoFrameCallback(tick); else rf = requestAnimationFrame(tick);
   return { out, apply, face: () => ({ need: faceNeed, loaded: !!fl, now: faceNow, target: faceTarget, wr: wrNow, blem: bmNow, lip: lipNow, err: detErr, drawN, detN, vt: lastVT2, rs: video.readyState }), stop() {
-    if (dead) return; dead = true;
+    if (dead) return; dead = true; clearTimeout(lostT);
     try { if (vf && video.cancelVideoFrameCallback) video.cancelVideoFrameCallback(vf); } catch {} cancelAnimationFrame(rf);
     try { video.pause(); video.srcObject = null; } catch {} try { out.getTracks().forEach(t => t.stop()); } catch {}
     try { const lc = gl.getExtension('WEBGL_lose_context'); if (lc) lc.loseContext(); } catch {} try { box.remove(); } catch {}
@@ -266,12 +276,16 @@ class Camera {
   setEye(v) { this.eye = Math.max(0, Math.min(100, Math.round(+v || 0))); this.fxChanged(); }
   setLip(v) { this.lip = Math.max(0, Math.min(100, Math.round(+v || 0))); this.fxChanged(); }
   setLipC(hex) { this.lipC = hexRGB(hex); this.fxChanged(); }
+  mk(raw) { const p = mkPipe(raw, this.fx, this.bty, this.jaw, this.wr, this.blem, this.eye, this.lip, this.lipC, () => this.plain(p)); return p; }
+  plain(p) { // 필터가 아주 멈춤: 멈춘 화면 대신 원본을 보냄
+    if (this.pv === p) { stopPipe(p); this.pv = null; } if (this.pipe !== p) return; this.pipe = null; const old = this.mine; this.mine = this.raw; if (this.tx && !this.paused && !this.away) this.tx.replaceTrack(this.mine.getVideoTracks()[0]).catch(() => {});
+    stopPipe(p); if (old && old !== this.raw) old.getTracks().forEach(t => t.stop()); if (this.h.say) this.h.say('fx'); this.limit(true); this.h.changed(); }
   fxChanged() { // 카메라가 켜져 있으면 바로 반영, 꺼져 있으면 다음에 켤 때 적용
     if (!this.raw || !this.mine || this.paused || this.away) return;
     const oldPipe = this.pipe, oldMine = this.mine;
     if (this.need()) {
       if (this.pipe) { this.pipe.apply(this.fx, this.bty, this.jaw, this.wr, this.blem, this.eye, this.lip, this.lipC); return; } // 이미 그리고 있으면 값만 바꿈
-      const pipe = mkPipe(this.raw, this.fx, this.bty, this.jaw, this.wr, this.blem, this.eye, this.lip, this.lipC);
+      const pipe = this.mk(this.raw);
       if (!pipe) { this.fx = 'none'; this.bty = 0; if (this.h.say) this.h.say('fx'); return; }
       this.pipe = pipe; this.mine = pipe.out;
     } else {
@@ -286,7 +300,7 @@ class Camera {
     if (raw && this.pvRaw !== raw) { this.freePreview(); this.pvRaw = raw; }
     if (!this.pvRaw) return raw || null;
     if (!this.need()) { stopPipe(this.pv); this.pv = null; return this.pvRaw; }
-    if (!this.pv) { const pipe = mkPipe(this.pvRaw, this.fx, this.bty, this.jaw, this.wr, this.blem, this.eye, this.lip, this.lipC); if (!pipe) return this.pvRaw; this.pv = pipe; }
+    if (!this.pv) { const pipe = this.mk(this.pvRaw); if (!pipe) return this.pvRaw; this.pv = pipe; }
     else this.pv.apply(this.fx, this.bty, this.jaw, this.wr, this.blem, this.eye, this.lip, this.lipC);
     return this.pv.out;
   }
@@ -314,7 +328,7 @@ class Camera {
     if (oldMine && oldMine !== oldRaw) oldMine.getTracks().forEach(t => t.stop());
     if (oldRaw && oldRaw !== s) oldRaw.getTracks().forEach(t => t.stop());
     this.raw = s; s.getVideoTracks()[0].onended = () => { if (this.raw === s && !this.away) this.off(); };
-    this.pipe = this.need() ? mkPipe(s, this.fx, this.bty, this.jaw, this.wr, this.blem, this.eye, this.lip, this.lipC) : null; this.mine = this.pipe ? this.pipe.out : s;
+    this.pipe = this.need() ? this.mk(s) : null; this.mine = this.pipe ? this.pipe.out : s;
   }
   async pause(on) { // 내가 누른 일시정지: 카메라를 놓고 아무것도 안 보냄. 앱이 뒤로 갈 때 쉬는 것(hold)과 따로
     if (!this.mine || this.opening || this.away || !!this.paused === on) return; if (on) { this.paused = true; if (this.tx) this.tx.replaceTrack(null).catch(() => {}); this.unuse(); this.send({ s: 'rest', on: true, p: 1 }); if (this.h.ui) this.h.ui('off'); return this.h.changed(); }

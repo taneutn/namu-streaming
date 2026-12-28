@@ -71,7 +71,7 @@ class Link { // 등록된 기기 하나와의 연결
     if (m.t === 'room') return this.net.acc ? undefined : this.net.merge(m, this);
     if (m.t === 'bye') return this.net.acc ? undefined : this.net.reset();
     if ((m.t === 'vc' || m.t === 'cm') && !this.net.fresh(m)) return; // 서버로 먼저 받은 신호
-    if (['act', 'cast', 'take', 'view', 'vc', 'ty', 'pf', 'vw', 'vq', 'qi', 'cm'].includes(m.t)) return this.net.emit(m.t, this, m);
+    if (['act', 'cast', 'take', 'view', 'vc', 'ty', 'pf', 'vw', 'vq', 'qi', 'cm', 'gm'].includes(m.t)) return this.net.emit(m.t, this, m);
     if (m.t === 'zz') { if (m.s === 'can') this.zz = true; else if (m.s === 'sleep') this.net.sleepers.set(this.dev.id, Date.now()); return; } // 상대가 배터리를 아끼려고 쉼
     if (m.t === 'mark') return this.net.emit('mark', this, m);
     if (m.t === 'ctl' || m.t === 'in') return this.net.emit(m.t, this, m);
@@ -133,6 +133,7 @@ class Link { // 등록된 기기 하나와의 연결
     if (this.nat) { this.nat = false; if (tell) this.send({ t: 'share', on: false }); return; }
     if (!this.senders) return;
     for (const s of this.senders) try { this.pc.removeTrack(s); } catch {}
+    try { const T = this.pc.getTransceivers().filter(x => !x.stopped); if (T.length > 8) for (const x of T.slice(2)) if (!x.sender.track && !/recv/.test(x.currentDirection || '')) x.stop(); } catch {} // 껐다 켤 때마다 연결 정보가 길어져서, 네 번이 넘으면 안 쓰는 자리를 비움
     this.senders = null; if (tell) this.send({ t: 'share', on: false });
   }
   async hold(on) { // 일시 중단: 화면은 마지막 장면에서 멈추고 데이터도 거의 안 씀
@@ -149,13 +150,13 @@ class Link { // 등록된 기기 하나와의 연결
     if (!p.encodings || !p.encodings.length || this.pc.signalingState !== 'stable') return;
     const scale = Math.max(1, small / q.h, big / (q.h * 16 / 9)), deg = auto ? 'balanced' : 'maintain-resolution', e = p.encodings[0];
     if (e.maxBitrate === q.br && e.maxFramerate === q.fps && Math.abs((e.scaleResolutionDownBy || 1) - scale) < .01 && p.degradationPreference === deg) return;
-    Object.assign(e, { maxBitrate: q.br, maxFramerate: q.fps, scaleResolutionDownBy: scale, priority: 'high', networkPriority: 'high' });
+    Object.assign(e, { maxBitrate: q.br, maxFramerate: q.fps, scaleResolutionDownBy: scale, priority: 'medium', networkPriority: 'medium' });
     p.degradationPreference = deg; await s.setParameters(p).catch(x => console.warn('quality', x.message));
   }
   /* 자동 화질이 정한 대로 바꿈 (PC에서 보낼 때) */
   async steer(o) {
     const s = (this.senders || []).find(x => x.track && x.track.kind === 'video'); if (!s || this.pc.signalingState !== 'stable') return; const p = s.getParameters(), e = p.encodings && p.encodings[0]; if (!e) return; const deg = { res: 'maintain-resolution', fps: 'maintain-framerate', bal: 'balanced' }[o.deg], scale = Math.max(1, 1 / o.k);
-    const K = JSON.stringify([o.fps, Math.round(o.br / 2e5), Math.round(scale * 100), deg, o.codec]); if (s.steered === K) return; Object.assign(e, { maxBitrate: o.br, maxFramerate: o.fps, scaleResolutionDownBy: scale, priority: 'high', networkPriority: 'high' }); p.degradationPreference = deg;
+    const K = JSON.stringify([o.fps, Math.round(o.br / 2e5), Math.round(scale * 100), deg, o.codec]); if (s.steered === K) return; Object.assign(e, { maxBitrate: o.br, maxFramerate: o.fps, scaleResolutionDownBy: scale, priority: 'medium', networkPriority: 'medium' }); p.degradationPreference = deg;
     const all = (p.codecs || []).filter(c => c.mimeType.toLowerCase() === 'video/' + o.codec), c = all.find(x => /profile-level-id=64/i.test(x.sdpFmtpLine || '')) || all[0]; if (c && (o.codec !== 'h264' || e.codec)) e.codec = { mimeType: c.mimeType, clockRate: c.clockRate, ...(c.sdpFmtpLine ? { sdpFmtpLine: c.sdpFmtpLine } : {}) };
     try { await s.setParameters(p); s.steered = K; } catch (x) { console.warn('steer', x.message); }
   }
@@ -195,7 +196,7 @@ class Net {
   constructor() {
     this.id = load('id', null); if (!this.id) { this.id = 'gachi-' + hex(12); save('id', this.id); }
     this.name = load('name', ''); this.devices = load('devices', []); this.who = load('who', ''); this.at = load('at', 0); this.rooms = load('rooms', []); this.gone = load('gone', {}); this.acc = SRV ? load('acc', null) : null; // who: 쓰는 사람, rooms: 우리 기기끼리 나눠 가진 열쇠
-    this.links = new Map(); this.pipes = new Map(); this.miss = new Map(); this.tries = new Map(); this.blocked = new Set(); this.h = {}; this.sleepers = new Map(); this.asleep = false; this.back = 0;
+    this.links = new Map(); this.pipes = new Map(); this.miss = new Map(); this.tries = new Map(); this.blocked = new Set(); this.h = {}; this.sleepers = new Map(); this.asleep = false; this.back = 0; this.owe = load('owe', []); if (!Array.isArray(this.owe)) this.owe = [];
   }
   line(d) { this.lines = this.lines || new Map(); let x = this.lines.get(d.id); if (!x) this.lines.set(d.id, x = new Line(this, d)); return x; }
   relay(id, x) { const p = this.peer; if (this.mode !== 'own' || !p || !p.open || p.disconnected || !p.socket) return; try { p.socket.send({ type: 'CANDIDATE', dst: id, payload: { nv: x } }); } catch {} } // 서버는 친구 기기끼리만 전달해 줌. 예전 앱은 이 신호를 그냥 무시함
@@ -207,7 +208,7 @@ class Net {
   pipe(d, sid) {
     const old = this.pipes.get(d.id); if (old) old.end(); const h = {}; let dead = false, n = 0;
     const raw = x => this.relay(d.id, { t: 'lk', s: sid, ...x }), c = { tun: true, sid, rn: 0, on: (e, f) => { h[e] = f; }, open: true,
-      send: m => { if (dead) return; const now = Date.now(), q = this.pq = (this.pq || []).filter(x => now - x < 10000); if (q.length > 220 && ['mark', 'ctl', 'in'].includes(m.t)) return; if (JSON.stringify(m).length > 110000) return; q.push(now); raw({ n: n++, m }); }, // 서버는 10초에 400개까지만 받음
+      send: m => { if (dead) return; const now = Date.now(), q = this.pq = (this.pq || []).filter(x => now - x < 10000); if (q.length > 220 && ['mark', 'ctl', 'in'].includes(m.t)) return; const len = JSON.stringify(m).length; if (len > 110000) return console.warn('pipe big', m.t, len); q.push(now); raw({ n: n++, m }); }, // 서버는 10초에 400개까지만 받음
       got: m => { if (!dead && h.data) h.data(m); }, end: () => { if (dead) return; dead = true; if (this.pipes.get(d.id) === c) this.pipes.delete(d.id); if (h.close) h.close(); }, close: () => { if (dead) return; raw({ x: 1 }); c.end(); } };
     this.pipes.set(d.id, c); return c;
   }
@@ -238,7 +239,7 @@ class Net {
   reset() { this.devices = []; this.rooms = []; this.gone = {}; this.keep(); for (const l of [...this.links.values()]) l.close(); this.emit('change'); }
   guest(id) { return this.rooms.length && GID.test(id) && id !== this.id && !this.gone[id] ? { id, name: '', temp: true } : null; } // 아직 모르는 우리 기기: 열쇠가 맞을 때만 받아들임
   start() {
-    this.open(); setInterval(() => this.tick(), 3000);
+    this.open(); setInterval(() => this.tick(), 3000); setInterval(() => this.pay(), 30000); setTimeout(() => this.pay(), 5000);
     addEventListener('online', () => setTimeout(() => this.wake(), 300)); document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); });
   }
   /* 계정: 로그인하면 내 기기와 상대 기기를 서버가 알려 줌. 서버가 꺼져 있으면 공개 서버로 이어감 */
@@ -263,7 +264,10 @@ class Net {
   }
   sync() { if (!this.acc) return; this.syn = Date.now(); return this.call('me'); }
   signedOut() { if (!this.acc) return; this.acc = null; save('acc', null); this.reset(); this.emit('out'); if (this.mode === 'own') this.swap('pub'); }
-  async signOut() { await this.api('logout'); this.signedOut(); }
+  async signOut() { const t = this.acc && this.acc.token, k = this.auto !== false, v = await this.api('logout'); if (v.why === 'net' && t) { this.owe.push({ t, k }); this.oweK(); } this.signedOut(); }
+  /* 인터넷이 없을 때 한 로그아웃: 서버에는 아직 로그인된 채라서, 이어지면 마저 알림 */
+  oweK() { save('owe', this.owe.filter(x => x.k).slice(-5)); }
+  async pay() { if (this.paying || !this.owe.length) return; this.paying = true; try { for (const x of [...this.owe]) { const v = await this.api('logout', { token: x.t }); if (v.why === 'net') break; this.owe = this.owe.filter(y => y !== x); this.oweK(); } } finally { this.paying = false; } }
   swap(m) { for (const t of this.tries.values()) clearTimeout(t.timer); this.tries.clear(); this.mode = m; this.server = false; const p = this.peer; this.open(); if (p) p.destroy(); }
   open() {
     if (!this.mode) this.mode = SRV && this.acc ? 'own' : 'pub'; if (!this.acc) this.mode = 'pub'; this.downAt = this.att = Date.now(); this.got = false; this.via = way; let o = { ...opts, token: TOKEN };
