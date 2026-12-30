@@ -42,6 +42,10 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS ``AS IS'' AN
 MIT License, Copyright (c) 2025 fastenhancer-web contributors
 https://github.com/ryyr-ry/fastenhancer-web
 
+== FastEnhancer Small, 48 kHz ONNX model (fes.onnx) ==
+MIT License, Copyright (c) 2025 AHN Sung Hwan
+https://github.com/aask1357/fastenhancer
+
 == DeepFilterNet3 (via @workadventure/noise-suppression 0.2.0) ==
 DeepFilterNet: MIT OR Apache-2.0 (used under MIT), Hendrik Schroeter, https://github.com/Rikorose/DeepFilterNet
 @workadventure/noise-suppression: MIT License, Copyright (c) 2026 WorkAdvetu.re

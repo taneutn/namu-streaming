@@ -1,0 +1,15 @@
+/* 공통 부품: 앱 화면과 떠 있는 창(위쪽 바, 채팅, TFD, 작은 창)이 같이 씀. 색은 쓰는 쪽의 --go(강조), 글자색(currentColor)을 따름. 채워진 길이 --p(0~100)는 ui.js가 넣음 */
+:root{--r-s:12px;--r-c:20px;--r-w:28px;--r-p:99px;--ease:cubic-bezier(.22,.25,0,1)}
+/* 슬라이더: One UI 9처럼 손잡이 없이 굵은 알약이 차오르고 끝이 둥긂. --sk 굵기 */
+input[type=range]{--sk:30px;--at:calc(var(--sk)/2 + (100% - var(--sk))*var(--p,0)/100);--fill:var(--go);--rest:color-mix(in srgb,currentColor 17%,transparent);appearance:none;-webkit-appearance:none;height:var(--sk);min-height:0;margin:0;padding:0;border:0;border-radius:var(--r-p);background:none;color:inherit;cursor:pointer;outline:0;transition:scale .25s var(--ease)}
+input[type=range]::-webkit-slider-runnable-track{block-size:var(--sk);border-radius:var(--r-p);background:radial-gradient(circle calc(var(--sk)/2) at var(--at) 50%,var(--fill) 97%,transparent),linear-gradient(90deg,var(--fill) var(--at),var(--rest) 0)}
+input[type=range][data-z]{--fill:transparent}
+input[type=range]::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;inline-size:var(--sk);block-size:var(--sk);border:0;background:none;box-shadow:none}
+input[type=range]:hover{--rest:color-mix(in srgb,currentColor 23%,transparent)}
+input[type=range]:active{scale:1.015 1.07}
+input[type=range]:focus-visible{outline:2px solid var(--go);outline-offset:3px}
+input[type=range]:disabled{opacity:.42;cursor:default}
+input[type=range].sm,.smr input[type=range]{--sk:20px}
+input[type=range][aria-orientation=vertical]{writing-mode:vertical-lr;direction:rtl;height:auto;width:var(--sk)}
+input[type=range][aria-orientation=vertical]::-webkit-slider-runnable-track{background:radial-gradient(circle calc(var(--sk)/2) at 50% calc(100% - var(--at)),var(--fill) 97%,transparent),linear-gradient(0deg,var(--fill) var(--at),var(--rest) 0)}
+@media(prefers-reduced-motion:reduce){input[type=range]{transition:none}}
